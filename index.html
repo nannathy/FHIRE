@@ -35,6 +35,7 @@
     .history { list-style: none; padding: 0; margin: 0; }
     .history li { border-top: 1px solid #eee3e6; padding: 1rem 0; overflow-wrap: anywhere; }
     .history strong { display: block; }
+    .demo-notice { padding: .8rem 1rem; border: 1px solid #d5b08c; background: #fff6e8; color: #623b20; border-radius: 8px; margin-bottom: 1rem; }
     [hidden] { display: none !important; }
     @media (max-width: 650px) { .layout { grid-template-columns: 1fr; gap: 0; } }
     @media (max-width: 360px) { .result { grid-template-columns: 1fr; } .result dd { text-align: left; } }
@@ -46,11 +47,12 @@
       <h1>DropLog</h1>
       <p>Track your blood donations</p>
     </header>
+    <p id="demo-notice" class="demo-notice" role="status" hidden><strong>Demo patient — fictional data.</strong> No SMART sign-in or live patient record is used in this mode.</p>
     <p id="loading" role="status">Checking your sign-in…</p>
     <section id="signed-out" class="card" hidden aria-labelledby="welcome">
       <h2 id="welcome">Welcome to DropLog</h2>
       <p>Sign in to view your recorded donations and relevant laboratory results from the SMART sandbox.</p>
-      <nav aria-label="Account options"><a href="./launch.html">Sign in</a><a href="./health.html">Health check</a></nav>
+      <nav aria-label="Account options"><a href="./launch.html">Sign in</a><a href="?demo=1">Try demo patient</a><a href="./health.html">Health check</a></nav>
     </section>
     <p id="error" role="alert" class="error" hidden></p>
     <div id="record" hidden>
@@ -102,12 +104,13 @@
     const missing = "Not recorded";
     const params = new URLSearchParams(location.search);
     const cameBackFromAuth = params.has("code") || params.has("error") || params.has("state");
+    const demoMode = params.get("demo") === "1" && !cameBackFromAuth;
     const el = id => document.getElementById(id); // Finds an HTML element; no FHIR request.
     let donations = [];
 
     el("sign-out").addEventListener("click", function (event) {
       event.preventDefault();
-      sessionStorage.clear();
+      if (!demoMode) sessionStorage.clear();
       location.href = "./";
     });
     el("sort").addEventListener("change", renderDonations);
@@ -117,7 +120,7 @@
     // The student sees identity first; one failed search does not hide the other section.
     async function loadRecord(client) {
       el("signed-out").hidden = true;
-      el("loading").textContent = "Loading your patient information…";
+      el("loading").textContent = demoMode ? "Loading fictional patient information…" : "Loading your patient information…";
       const patient = await client.patient.read();
       showPatient(patient);
       el("record").hidden = false;
@@ -247,7 +250,7 @@
           el(key + "-detail").textContent = [displayDate(observationDate(o)), o?.status, interpretation].filter(Boolean).join(" · ");
         }
         el("result-list").hidden = false;
-        el("results-status").textContent = observations.length ? "" : "This sandbox patient has no matching observations.";
+        el("results-status").textContent = observations.length ? "" : (demoMode ? "This demo patient has no matching observations." : "This sandbox patient has no matching observations.");
         el("results-status").hidden = observations.length > 0;
       } catch {
         el("blood-type").textContent = "Unable to load";
@@ -298,7 +301,7 @@
       });
       const list = el("donation-list");
       list.replaceChildren();
-      el("donation-status").textContent = !donations.length ? "This sandbox patient has no matching donation records." :
+      el("donation-status").textContent = !donations.length ? (demoMode ? "This demo patient has no matching donation records." : "This sandbox patient has no matching donation records.") :
         !visible.length ? "No donations match this filter." : visible.length + " recorded donation event(s)";
       for (const p of visible) {
         const li = document.createElement("li"), heading = document.createElement("strong"), info = document.createElement("span");
@@ -310,6 +313,54 @@
       }
     }
 
+    // Reads a local synthetic FHIR Bundle, never a real patient's data.
+    // The adapter mirrors patient.read() and request() so the normal code
+    // filtering, date selection, counting and rendering are exercised unchanged.
+    async function createDemoClient() {
+      const response = await fetch("./demo-patient.json", { credentials: "same-origin" });
+      if (!response.ok) throw new Error("Demo file could not be loaded");
+      const bundle = await response.json();
+      if (bundle.resourceType !== "Bundle" || bundle.type !== "collection" || !Array.isArray(bundle.entry))
+        throw new Error("Invalid demo bundle");
+      const resources = bundle.entry.map(entry => entry.resource).filter(Boolean);
+      const patients = resources.filter(r => r.resourceType === "Patient");
+      if (patients.length !== 1 || !patients[0].id) throw new Error("Expected one demo patient");
+      const patient = patients[0];
+      return {
+        patient: { id: patient.id, read: async () => patient },
+        request: async path => {
+          const [type, query] = path.split("?");
+          const searchParams = new URLSearchParams(query);
+          if (!["Observation", "Procedure"].includes(type) || searchParams.get("patient") !== patient.id)
+            throw new Error("Unsupported demo search");
+          const tokens = (searchParams.get("code") || "").split(",").map(token => token.split("|"));
+          return resources.filter(r => r.resourceType === type &&
+            r.subject?.reference === "Patient/" + patient.id &&
+            tokens.some(([system, code]) => hasCode(r.code, system, code)));
+        }
+      };
+    }
+
+    // Opens the explicitly selected demo without contacting the SMART server.
+    // The persistent banner and Exit demo link distinguish it from live mode.
+    async function startDemo() {
+      el("demo-notice").hidden = false;
+      el("sign-out").textContent = "Exit demo";
+      el("sign-out").href = "./";
+      el("loading").textContent = "Loading demo patient…";
+      try {
+        await loadRecord(await createDemoClient());
+      } catch {
+        el("loading").hidden = true;
+        el("signed-out").hidden = false;
+        el("error").hidden = false;
+        el("error").textContent = "The fictional demo could not be loaded. Please try again.";
+      }
+    }
+
+    if (demoMode) {
+      startDemo();
+    } else {
     FHIR.oauth2.ready().then(client => loadRecord(client).catch(() => {
       el("loading").hidden = true;
       el("signed-out").hidden = false;
@@ -323,6 +374,7 @@
         el("error").textContent = "Sign-in could not be completed. Please try signing in again.";
       }
     });
+    }
   </script>
 </body>
 </html>
