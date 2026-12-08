@@ -41,3 +41,11 @@ The app reads all matching search pages and selects the latest laboratory result
 Sandbox data may not contain the donor codes or tests. A proper donor registry or suitable synthetic FHIR fixtures are required for an end-to-end demonstration of donation-specific results and approval. Booking, notifications, donor eligibility, full infection screening and linking test findings to individual donations are outside this version.
 
 References: [FHIR R4 Observation](https://hl7.org/fhir/R4/observation.html), [FHIR R4 Procedure](https://hl7.org/fhir/R4/procedure.html), [LOINC](https://loinc.org/), [SMART App Launch](https://hl7.org/fhir/smart-app-launch/app-launch.html).
+
+## Demo patient (demo branch only)
+
+Open the site with `?demo=1`, or select **Try demo patient** from the signed-out screen. This explicitly marked mode reads `demo-patient.json`, a local FHIR R4 collection Bundle containing one fictional Patient, three completed Procedure records and ten Observation records. There is no SMART login, no live FHIR server request and no upload of the fixture. The local adapter uses the same patient ID and coded searches as the regular display logic. Exit demo returns to the ordinary app; it does not clear an existing SMART session.
+
+The three whole-blood donation dates are 2026-05-03, 2026-09-14 and 2026-12-01. The Procedure code is SNOMED CT 25179006. Hemoglobin, ferritin and HIV test observations have a partOf reference to the corresponding Procedure. The current dashboard shows the latest results, not a per-donation laboratory report. All dates, identity and values are fictional; the reported interpretations are demonstration data, not clinical advice.
+
+To test: confirm Emma Jensen, three completed donations, latest hemoglobin 13.8 g/dL, ferritin 12 ng/mL and negative HIV test; change the date sort and status filter; exit demo and test normal SMART sign-in separately. The demo is not evidence that the remote sandbox contains the same records.
