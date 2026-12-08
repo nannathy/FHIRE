@@ -3,92 +3,118 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>My patient record | SMART Patient App</title>
+  <title>DropLog | My blood donations</title>
   <script src="https://cdn.jsdelivr.net/npm/fhirclient@3.0.1/bundle/fhir-client.js"></script>
   <style>
     * { box-sizing: border-box; }
-    body { margin: 0; background: #f3f6f9; color: #172b3a; font: 1rem/1.6 system-ui, sans-serif; }
-    main { max-width: 760px; margin: auto; padding: 2rem 1rem; }
-    h1 { font-size: clamp(1.7rem, 5vw, 2.3rem); line-height: 1.2; margin: .25rem 0 1.5rem; }
-    h2 { font-size: 1.25rem; margin: 0 0 1rem; }
-    .eyebrow { color: #36566b; font-size: .85rem; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; }
-    .card { background: white; border: 1px solid #d5dfe6; border-radius: 12px; padding: clamp(1rem, 4vw, 1.5rem); margin-bottom: 1rem; }
+    body { margin: 0; background: #f9f5f6; color: #30242a; font: 1rem/1.6 system-ui, sans-serif; }
+    main { max-width: 1050px; margin: auto; padding: 2rem 1rem; }
+    header { margin-bottom: 1.5rem; border-bottom: 1px solid #e6d5da; padding-bottom: 1.2rem; }
+    h1 { font-size: clamp(2rem, 6vw, 2.8rem); margin: 0; color: #a5193c; line-height: 1.2; }
+    header p { margin: .4rem 0 0; color: #62505a; }
+    h2 { font-size: 1.2rem; margin: 0 0 1rem; }
+    .card { background: white; border: 1px solid #e6d5da; border-radius: 12px; padding: clamp(1rem, 3vw, 1.5rem); margin-bottom: 1rem; min-width: 0; }
+    .layout { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 2fr); gap: 1rem; align-items: start; }
     dl { margin: 0; }
-    .identity { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 1rem; }
-    dt { color: #40586a; font-size: .9rem; font-weight: 600; }
+    .identity div { padding: .8rem 0; border-top: 1px solid #eee3e6; }
+    dt, label { font-weight: 600; }
+    .identity dt { font-size: .88rem; color: #62505a; }
     dd { margin: 0; overflow-wrap: anywhere; font-weight: 600; }
-    .result { display: grid; grid-template-columns: 1fr 1fr; gap: .5rem; align-items: baseline; padding: 1rem 0; border-top: 1px solid #d5dfe6; }
-    .result dt { font-size: 1rem; color: inherit; }
-    .result dd { text-align: right; font-variant-numeric: tabular-nums; }
-    .date { display: block; font-size: .85rem; color: #40586a; font-weight: 400; }
-    .muted { color: #40586a; }
-    .error { border-left: 4px solid #9b2828; padding: .6rem .8rem; background: #fff3f3; color: #742020; }
-    a { color: #075985; text-underline-offset: .2em; }
-    a:focus-visible { outline: 3px solid #075985; outline-offset: 4px; }
+    .result { display: grid; grid-template-columns: 1fr 1fr; gap: .5rem; border-top: 1px solid #eee3e6; padding: .9rem 0; }
+    .result dd { text-align: right; }
+    .detail { display: block; font-size: .85rem; color: #62505a; font-weight: 400; }
+    .muted { color: #62505a; font-size: .9rem; }
+    .error { border-left: 4px solid #a5193c; padding: .6rem .8rem; background: #fff3f3; color: #782137; }
+    a { color: #a5193c; text-underline-offset: .2em; }
+    a:focus-visible, select:focus-visible { outline: 3px solid #a5193c; outline-offset: 3px; }
     nav { display: flex; flex-wrap: wrap; gap: 1rem; }
     nav a, #sign-out { display: inline-block; padding: .55rem .1rem; }
+    .filters { display: flex; flex-wrap: wrap; gap: .7rem 1rem; margin: 1rem 0; align-items: end; }
+    .filters label { display: block; font-size: .85rem; }
+    select { font: inherit; max-width: 100%; padding: .45rem; border: 1px solid #bca9b0; border-radius: 6px; background: white; color: inherit; }
+    .history { list-style: none; padding: 0; margin: 0; }
+    .history li { border-top: 1px solid #eee3e6; padding: 1rem 0; overflow-wrap: anywhere; }
+    .history strong { display: block; }
     [hidden] { display: none !important; }
-    @media (max-width: 360px) {
-      .result { grid-template-columns: 1fr; gap: .2rem; }
-      .result dd { text-align: left; }
-    }
+    @media (max-width: 650px) { .layout { grid-template-columns: 1fr; gap: 0; } }
+    @media (max-width: 360px) { .result { grid-template-columns: 1fr; } .result dd { text-align: left; } }
   </style>
 </head>
 <body>
   <main>
     <header>
-      <span class="eyebrow">SMART Patient App</span>
-      <h1>My patient record</h1>
+      <h1>DropLog</h1>
+      <p>Track your blood donations</p>
     </header>
     <p id="loading" role="status">Checking your sign-in…</p>
     <section id="signed-out" class="card" hidden aria-labelledby="welcome">
-      <h2 id="welcome">Welcome</h2>
-      <p>Sign in to view your patient information and recent results from the SMART sandbox.</p>
-      <nav aria-label="Account options">
-        <a href="./launch.html">Sign in</a>
-        <a href="./health.html">Health check</a>
-      </nav>
+      <h2 id="welcome">Welcome to DropLog</h2>
+      <p>Sign in to view your recorded donations and relevant laboratory results from the SMART sandbox.</p>
+      <nav aria-label="Account options"><a href="./launch.html">Sign in</a><a href="./health.html">Health check</a></nav>
     </section>
-    <p id="error" class="error" role="alert" hidden></p>
+    <p id="error" role="alert" class="error" hidden></p>
     <div id="record" hidden>
-      <section class="card" aria-labelledby="identity-title">
-        <h2 id="identity-title">Patient information</h2>
-        <dl class="identity">
-          <div><dt>Name</dt><dd id="name">Not recorded</dd></div>
-          <div><dt>Gender</dt><dd id="gender">Not recorded</dd></div>
-          <div><dt>Birth date</dt><dd id="birth">Not recorded</dd></div>
-          <div><dt>Age</dt><dd id="age">Not recorded</dd></div>
-        </dl>
-      </section>
-      <section class="card" aria-labelledby="results-title" id="results" aria-busy="true">
-        <h2 id="results-title">Recent results</h2>
-        <p id="results-status" role="status" class="muted">Loading your recent results…</p>
-        <dl id="result-list" hidden>
-          <div class="result"><dt>Height</dt><dd><span id="height">Not recorded</span><span class="date" id="height-date"></span></dd></div>
-          <div class="result"><dt>Blood pressure</dt><dd><span id="bp">Not recorded</span><span class="date" id="bp-date"></span></dd></div>
-          <div class="result"><dt>HDL</dt><dd><span id="hdl">Not recorded</span><span class="date" id="hdl-date"></span></dd></div>
-          <div class="result"><dt>LDL</dt><dd><span id="ldl">Not recorded</span><span class="date" id="ldl-date"></span></dd></div>
-        </dl>
-      </section>
+      <div class="layout">
+        <section class="card" aria-labelledby="identity-title">
+          <h2 id="identity-title">Patient information</h2>
+          <dl class="identity">
+            <div><dt>Name</dt><dd id="name">Not recorded</dd></div>
+            <div><dt>Gender</dt><dd id="gender">Not recorded</dd></div>
+            <div><dt>Birth date</dt><dd id="birth">Not recorded</dd></div>
+            <div><dt>Age</dt><dd id="age">Not recorded</dd></div>
+            <div><dt>Blood type</dt><dd id="blood-type">Loading…</dd><dd id="blood-date" class="detail"></dd></div>
+            <div><dt>Recorded completed donations</dt><dd id="donation-count">Loading…</dd></div>
+          </dl>
+          <p class="muted">The donation count covers matching records available to this app, not necessarily your lifetime total.</p>
+        </section>
+        <div>
+          <section class="card" aria-labelledby="donations-title" id="donations" aria-busy="true">
+            <h2 id="donations-title">Donations</h2>
+            <p id="donation-status" role="status" class="muted">Loading donation history…</p>
+            <div id="filters" class="filters" hidden>
+              <div><label for="sort">Date</label><select id="sort"><option value="new">Newest first</option><option value="old">Oldest first</option></select></div>
+              <div><label for="status-filter">Status</label><select id="status-filter"><option value="">All statuses</option></select></div>
+            </div>
+            <ul id="donation-list" class="history"></ul>
+          </section>
+          <section class="card" aria-labelledby="results-title" id="results" aria-busy="true">
+            <h2 id="results-title">Latest test findings</h2>
+            <p class="muted">Latest available patient tests. They may not be linked to a donation and do not establish donor eligibility.</p>
+            <p id="results-status" role="status" class="muted">Loading laboratory results…</p>
+            <dl id="result-list" hidden>
+              <div class="result"><dt>Hemoglobin</dt><dd><span id="hemoglobin">Not recorded</span><span class="detail" id="hemoglobin-detail"></span></dd></div>
+              <div class="result"><dt>Ferritin</dt><dd><span id="ferritin">Not recorded</span><span class="detail" id="ferritin-detail"></span></dd></div>
+              <div class="result"><dt>HIV antigen/antibody test</dt><dd><span id="hiv">Not recorded</span><span class="detail" id="hiv-detail"></span></dd></div>
+            </dl>
+            <p class="muted">This is not a complete infection screening or donor clearance report.</p>
+          </section>
+        </div>
+      </div>
       <a href="./" id="sign-out">Sign out</a>
     </div>
   </main>
   <script>
-    const codes = { height: "8302-2", panel: "85354-9", systolic: "8480-6",
-      diastolic: "8462-4", hdl: "2085-9", ldl: "13457-7" };
+    const LOINC = "http://loinc.org";
+    const SNOMED = "http://snomed.info/sct";
+    const codes = { bloodType: "882-1", abo: "883-9", rh: "10331-7",
+      hemoglobin: "718-7", ferritin: "2276-4", hiv: "56888-1" };
+    const donationCodes = ["25179006", "233555005"];
     const missing = "Not recorded";
     const params = new URLSearchParams(location.search);
     const cameBackFromAuth = params.has("code") || params.has("error") || params.has("state");
-    const el = id => document.getElementById(id); // Finds a named page element; makes no FHIR request.
+    const el = id => document.getElementById(id); // Finds an HTML element; no FHIR request.
+    let donations = [];
 
-    document.getElementById("sign-out").addEventListener("click", function (event) {
+    el("sign-out").addEventListener("click", function (event) {
       event.preventDefault();
       sessionStorage.clear();
       location.href = "./";
     });
+    el("sort").addEventListener("change", renderDonations);
+    el("status-filter").addEventListener("change", renderDonations);
 
-    // Reads Patient through the authorized client, then searches Observation only.
-    // Identity appears before results, and remains visible if the result search fails.
+    // Reads Patient via SMART authorization, then loads tests and donations independently.
+    // The student sees identity first; one failed search does not hide the other section.
     async function loadRecord(client) {
       el("signed-out").hidden = true;
       el("loading").textContent = "Loading your patient information…";
@@ -96,29 +122,18 @@
       showPatient(patient);
       el("record").hidden = false;
       el("loading").hidden = true;
-      try {
-        const observations = await searchObservations(client);
-        showResults(observations);
-      } catch (error) {
-        el("results-status").textContent = "We could not load your recent results. Please sign out and sign in again to try again.";
-        el("results-status").className = "error";
-      } finally {
-        el("results").setAttribute("aria-busy", "false");
-      }
+      await Promise.all([loadObservations(client), loadDonations(client)]);
     }
 
-    // Reads the Patient.name list, preferring official names and safely handling
-    // missing given/family fields. The student sees a name or Not recorded.
+    // Reads Patient.name, preferring the official name; missing name parts are safe.
     function formatName(patient) {
       const names = Array.isArray(patient.name) ? patient.name.filter(Boolean) : [];
       const name = names.find(n => n.use === "official") || names[0];
       if (!name) return missing;
-      return name.text || [...(Array.isArray(name.given) ? name.given : []), name.family]
-        .filter(Boolean).join(" ") || missing;
+      return name.text || [...(Array.isArray(name.given) ? name.given : []), name.family].filter(Boolean).join(" ") || missing;
     }
 
-    // Reads a complete Patient.birthDate and calculates age in whole years.
-    // Partial or unavailable dates do not produce a guessed age.
+    // Calculates age from a complete Patient.birthDate; incomplete dates are not guessed.
     function formatAge(birthDate) {
       if (!/^\d{4}-\d{2}-\d{2}$/.test(birthDate || "")) return missing;
       const [year, month, day] = birthDate.split("-").map(Number);
@@ -128,7 +143,7 @@
       return age >= 0 ? age + " years" : missing;
     }
 
-    // Displays the Patient fields already read; no additional request is made.
+    // Displays the already-read Patient fields with textContent.
     function showPatient(patient) {
       el("name").textContent = formatName(patient);
       el("gender").textContent = patient.gender || missing;
@@ -136,107 +151,171 @@
       el("age").textContent = formatAge(patient.birthDate);
     }
 
-    // Requests all six LOINC codes for the authorized patient ID only.
-    // Reads the search Bundle entries across all pages so older first pages
-    // do not hide newer results. The student sees only the requested results.
-    async function searchObservations(client) {
+    // Checks the coding system and code, not the potentially variable display name.
+    function hasCode(concept, system, code) {
+      return Array.isArray(concept?.coding) && concept.coding.some(c => c.system === system && c.code === code);
+    }
+
+    // Requests only matching codes for the authorized patient, following all search pages.
+    // Excludes unrelated resources and invalidated records; no writes are performed.
+    async function search(client, type, system, wanted) {
       if (!client.patient.id) throw new Error("Missing patient context");
-      const query = new URLSearchParams({
-        patient: client.patient.id,
-        code: Object.values(codes).map(code => "http://loinc.org|" + code).join(","),
-        _count: "100"
+      const query = new URLSearchParams({ patient: client.patient.id,
+        code: wanted.map(c => system + "|" + c).join(","), _count: "100" });
+      const entries = await client.request(type + "?" + query.toString(), { pageLimit: 0, flat: true });
+      if (!Array.isArray(entries)) throw new Error("Unexpected search response");
+      const seen = new Set();
+      return entries.filter(item => {
+        if (!item || item.resourceType !== type || item.status === "entered-in-error" ||
+            !wanted.some(c => hasCode(item.code, system, c))) return false;
+        if (item.id && seen.has(item.id)) return false;
+        if (item.id) seen.add(item.id);
+        return true;
       });
-      const entries = await client.request("Observation?" + query.toString(), { pageLimit: 0, flat: true });
-      if (!Array.isArray(entries)) throw new Error("Unexpected observation response");
-      return entries.filter(item => item && item.resourceType === "Observation" &&
-        item.status !== "entered-in-error" && item.status !== "cancelled" &&
-        Object.values(codes).some(code => hasCode(item.code, code)));
     }
 
-    // Reads CodeableConcept.coding for the exact LOINC code; no request.
-    function hasCode(concept, code) {
-      return Array.isArray(concept && concept.coding) &&
-        concept.coding.some(c => c.system === "http://loinc.org" && c.code === code);
+    // Reads effectiveDateTime or issued for an Observation, with period fallback.
+    function observationDate(o) {
+      return o?.effectiveDateTime || o?.effectivePeriod?.end || o?.effectivePeriod?.start || o?.issued || "";
     }
 
-    // Reads effectiveDateTime first, then issued; no request.
-    // Undated results rank below dated results.
-    function resultDate(observation) {
-      if (!observation) return "";
-      return observation.effectiveDateTime || observation.issued || "";
+    // Reads performedDateTime or performedPeriod for the donation date.
+    function donationDate(p) {
+      return p.performedDateTime || p.performedPeriod?.start || p.performedPeriod?.end || "";
     }
 
-    // Selects the newest matching Observation using its recorded date; no request.
+    // Converts a recorded date to a sortable timestamp; missing dates rank last.
+    function dateRank(date) {
+      const time = Date.parse(date);
+      return Number.isFinite(time) ? time : -Infinity;
+    }
+
+    // Selects the newest matching Observation using the resource date.
     function latest(observations, code) {
-      return observations.filter(o => hasCode(o.code, code)).sort((a, b) =>
-        (Date.parse(resultDate(b)) || -Infinity) - (Date.parse(resultDate(a)) || -Infinity))[0];
+      return observations.filter(o => hasCode(o.code, LOINC, code))
+        .sort((a,b) => dateRank(observationDate(b)) - dateRank(observationDate(a)))[0];
     }
 
-    // Reads valueQuantity.value and unit (or UCUM code as a fallback).
-    // Missing values are displayed explicitly, including when a result has no quantity.
-    function quantityText(quantity) {
-      if (!quantity || typeof quantity.value !== "number" || !Number.isFinite(quantity.value)) return missing;
-      return [quantity.comparator, quantity.value, quantity.unit || quantity.code].filter(v => v != null && v !== "").join(" ");
-    }
-
-    // Formats a resource date without shifting the calendar day to another timezone.
-    // The student sees the date only when one is present.
+    // Displays the recorded calendar date without changing its timezone.
     function displayDate(date) {
       return date ? date.split("T")[0] : "";
     }
 
-    // Reads a blood pressure panel's component list, or separate systolic and
-    // diastolic observations if no panel exists. Never invents a missing value.
-    function bloodPressure(observations) {
-      const panel = latest(observations, codes.panel);
-      let systolic, diastolic, date;
-      if (panel) {
-        const components = Array.isArray(panel.component) ? panel.component : [];
-        systolic = components.find(c => hasCode(c.code, codes.systolic))?.valueQuantity;
-        diastolic = components.find(c => hasCode(c.code, codes.diastolic))?.valueQuantity;
-        date = displayDate(resultDate(panel));
+    // Reads a coded FHIR answer's text or display; does not guess the meaning.
+    function conceptText(concept) {
+      return concept?.text || concept?.coding?.find(c => c.display)?.display || "";
+    }
+
+    // Reads valueQuantity with its unit, or a coded/string result such as a blood group.
+    // Missing or absent values appear as Not recorded; interpretation is separate.
+    function valueText(o) {
+      const q = o?.valueQuantity;
+      if (q && typeof q.value === "number" && Number.isFinite(q.value))
+        return [q.comparator, q.value, q.unit || q.code].filter(v => v != null && v !== "").join(" ");
+      return conceptText(o?.valueCodeableConcept) || o?.valueString || missing;
+    }
+
+    // Shows the combined ABO/Rh test, otherwise separate recorded ABO and Rh answers.
+    // Separate tests are labeled separately so the app does not infer a blood type.
+    function showBloodType(observations) {
+      const combined = latest(observations, codes.bloodType);
+      const abo = latest(observations, codes.abo), rh = latest(observations, codes.rh);
+      if (combined && valueText(combined) !== missing) {
+        el("blood-type").textContent = valueText(combined);
+        el("blood-date").textContent = [displayDate(observationDate(combined)), combined.status].filter(Boolean).join(" · ");
+      } else if (abo || rh) {
+        el("blood-type").textContent = "ABO: " + valueText(abo) + " / Rh: " + valueText(rh);
+        el("blood-date").textContent = [abo && ["ABO", displayDate(observationDate(abo)), abo.status].filter(Boolean).join(" "),
+          rh && ["Rh", displayDate(observationDate(rh)), rh.status].filter(Boolean).join(" ")].filter(Boolean).join(" · ");
       } else {
-        const s = latest(observations, codes.systolic);
-        const d = latest(observations, codes.diastolic);
-        systolic = s?.valueQuantity;
-        diastolic = d?.valueQuantity;
-        const sd = displayDate(resultDate(s)), dd = displayDate(resultDate(d));
-        // Separate results may have different dates; keep both dates visible.
-        date = sd && dd && sd !== dd ? "Systolic: " + sd + "; Diastolic: " + dd : sd || dd;
+        el("blood-type").textContent = missing;
+        el("blood-date").textContent = displayDate(observationDate(combined));
       }
-      const sText = quantityText(systolic), dText = quantityText(diastolic);
-      if (sText === missing || dText === missing) return { value: missing, date };
-      const su = systolic.unit || systolic.code || "", du = diastolic.unit || diastolic.code || "";
-      const value = su === du
-        ? (systolic.comparator || "") + systolic.value + "/" + (diastolic.comparator || "") + diastolic.value + (su ? " " + su : "")
-        : sText + " / " + dText;
-      return { value, date };
     }
 
-    // Displays each selected result using textContent, never raw FHIR HTML.
-    // An empty search keeps the four rows and explains why no values appear.
-    function showResults(observations) {
-      for (const key of ["height", "hdl", "ldl"]) {
-        const observation = latest(observations, codes[key]);
-        el(key).textContent = quantityText(observation?.valueQuantity);
-        el(key + "-date").textContent = displayDate(resultDate(observation));
-      }
-      const bp = bloodPressure(observations);
-      el("bp").textContent = bp.value;
-      el("bp-date").textContent = bp.date;
-      el("result-list").hidden = false;
-      el("results-status").textContent = observations.length ? "" : "This sandbox patient has no matching observations.";
-      el("results-status").hidden = observations.length > 0;
+    // Reads the six LOINC observations, and displays the actual values and dates.
+    // Interpretation is only shown if supplied by the server, never inferred locally.
+    async function loadObservations(client) {
+      try {
+        const observations = (await search(client, "Observation", LOINC, Object.values(codes)))
+          .filter(o => o.status !== "cancelled");
+        showBloodType(observations);
+        for (const key of ["hemoglobin", "ferritin", "hiv"]) {
+          const o = latest(observations, codes[key]);
+          el(key).textContent = valueText(o);
+          const interpretation = (o?.interpretation || []).map(conceptText).filter(Boolean).join(", ");
+          el(key + "-detail").textContent = [displayDate(observationDate(o)), o?.status, interpretation].filter(Boolean).join(" · ");
+        }
+        el("result-list").hidden = false;
+        el("results-status").textContent = observations.length ? "" : "This sandbox patient has no matching observations.";
+        el("results-status").hidden = observations.length > 0;
+      } catch {
+        el("blood-type").textContent = "Unable to load";
+        el("results-status").textContent = "We could not load your blood type or test findings. Please sign out and sign in again to retry.";
+        el("results-status").className = "error";
+      } finally { el("results").setAttribute("aria-busy", "false"); }
     }
 
-    FHIR.oauth2.ready().then(client =>
-      loadRecord(client).catch(() => {
-        el("loading").hidden = true;
-        el("signed-out").hidden = false;
-        el("error").hidden = false;
-        el("error").textContent = "We could not load your patient information. Please sign in again.";
-      })
-    ).catch(() => {
+    // Reads Procedure.status and displays understandable labels without inferring lab approval.
+    function statusText(status) {
+      const labels = { preparation: "Preparation", "in-progress": "In progress", "not-done": "Not done",
+        "on-hold": "On hold", stopped: "Stopped", completed: "Completed", unknown: "Unknown" };
+      return labels[status] || status || missing;
+    }
+
+    // Requests SNOMED CT-coded donation Procedures; counts completed matching resources only.
+    // An empty search means no matching records, not proof of no past donations.
+    async function loadDonations(client) {
+      try {
+        donations = await search(client, "Procedure", SNOMED, donationCodes);
+        el("donation-count").textContent = String(donations.filter(p => p.status === "completed").length);
+        for (const status of [...new Set(donations.map(p => p.status).filter(Boolean))]) {
+          const option = document.createElement("option");
+          option.value = status;
+          option.textContent = statusText(status);
+          el("status-filter").appendChild(option);
+        }
+        el("filters").hidden = !donations.length;
+        renderDonations();
+      } catch {
+        el("donation-count").textContent = "Unable to load";
+        el("donation-status").textContent = "We could not load donation history. Please sign out and sign in again to retry.";
+        el("donation-status").className = "error";
+      } finally { el("donations").setAttribute("aria-busy", "false"); }
+    }
+
+    // Filters and sorts the already-read Procedures by recorded status and date.
+    // The student sees each procedure's actual status; no extra requests are made.
+    function renderDonations() {
+      const status = el("status-filter").value;
+      const newest = el("sort").value === "new";
+      const visible = donations.filter(p => !status || p.status === status).sort((a,b) => {
+        const x = dateRank(donationDate(a)), y = dateRank(donationDate(b));
+        if (x === y) return 0;
+        if (x === -Infinity) return 1;
+        if (y === -Infinity) return -1;
+        return newest ? y-x : x-y;
+      });
+      const list = el("donation-list");
+      list.replaceChildren();
+      el("donation-status").textContent = !donations.length ? "This sandbox patient has no matching donation records." :
+        !visible.length ? "No donations match this filter." : visible.length + " recorded donation event(s)";
+      for (const p of visible) {
+        const li = document.createElement("li"), heading = document.createElement("strong"), info = document.createElement("span");
+        heading.textContent = displayDate(donationDate(p)) || "Date not recorded";
+        info.textContent = (hasCode(p.code, SNOMED, "25179006") ? "Whole blood collection" : "Blood donation") +
+          " · Status: " + statusText(p.status);
+        li.append(heading, info);
+        list.appendChild(li);
+      }
+    }
+
+    FHIR.oauth2.ready().then(client => loadRecord(client).catch(() => {
+      el("loading").hidden = true;
+      el("signed-out").hidden = false;
+      el("error").hidden = false;
+      el("error").textContent = "We could not load your patient information. Please sign in again.";
+    })).catch(() => {
       el("loading").hidden = true;
       el("signed-out").hidden = false;
       if (cameBackFromAuth) {
