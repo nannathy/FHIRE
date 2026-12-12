@@ -5,6 +5,8 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>DropLog | My blood donations</title>
   <script src="https://cdn.jsdelivr.net/npm/fhirclient@3.0.1/bundle/fhir-client.js"></script>
+  <!-- Kill the Clipboard: generates the QR code locally, without a QR-code web service. -->
+  <script src="https://cdn.jsdelivr.net/npm/qrcodejs@1.0.0/qrcode.min.js"></script>
   <style>
     * { box-sizing: border-box; }
     body { margin: 0; background: #f9f5f6; color: #30242a; font: 1rem/1.6 system-ui, sans-serif; }
@@ -35,6 +37,16 @@
     .history { list-style: none; padding: 0; margin: 0; }
     .history li { border-top: 1px solid #eee3e6; padding: 1rem 0; overflow-wrap: anywhere; }
     .history strong { display: block; }
+    /* SMART Health Link controls use the existing DropLog colors and layout. */
+    #share, #clear-share { font: inherit; padding: .55rem .85rem; border-radius: 6px; cursor: pointer; }
+    #share { background: #a5193c; color: white; border: 1px solid #a5193c; }
+    #clear-share { background: white; color: #a5193c; border: 1px solid #a5193c; }
+    #share:disabled { opacity: .55; cursor: not-allowed; }
+    #share-link { font: inherit; width: 100%; min-height: 5rem; resize: vertical; }
+    #qr { display: inline-block; padding: 16px; background: white; margin-top: .75rem; max-width: 100%; }
+    #qr img, #qr canvas { max-width: 100%; height: auto; }
+    .share-confirm { display: flex; align-items: flex-start; gap: .6rem; margin: 1rem 0; }
+    .share-confirm input { margin-top: .35rem; }
     [hidden] { display: none !important; }
     @media (max-width: 650px) { .layout { grid-template-columns: 1fr; gap: 0; } }
     @media (max-width: 360px) { .result { grid-template-columns: 1fr; } .result dd { text-align: left; } }
@@ -90,6 +102,33 @@
           </section>
         </div>
       </div>
+      <!-- Kill the Clipboard: visible only after a successful patient sign-in.
+           The link contains a decryption key, so treat it like a secret. -->
+      <section class="card" aria-labelledby="share-title">
+        <h2 id="share-title">Share donation information</h2>
+        <p>Generate a SMART Health Link (QR code) containing your displayed blood type,
+          latest test findings (including the HIV test if available), patient name,
+          gender, birth date and all matching donation records, regardless of the history filter.</p>
+        <p class="muted"><strong>Educational demo only:</strong> the encrypted document is uploaded
+          to the public SHL demo service (api.vaxx.link). Anyone with the QR code or link can
+          retrieve and decrypt it. Never use real patient information here.</p>
+        <label class="share-confirm" for="share-confirm">
+          <input type="checkbox" id="share-confirm" disabled>
+          I confirm that these are synthetic sandbox test data and I want to share the information listed above.
+        </label>
+        <button id="share" type="button" disabled>Create health link</button>
+        <p id="share-status" class="muted" role="status" aria-live="polite">
+          Waiting for patient, donation and test data…
+        </p>
+        <div id="share-output" hidden>
+          <label for="share-link">SMART Health Link (keep private)</label>
+          <textarea id="share-link" readonly></textarea>
+          <div id="qr" role="img" aria-label="QR code for the SMART Health Link"></div>
+          <p class="muted">Scan with a phone camera or open the link in a SMART Health Link viewer.</p>
+          <button id="clear-share" type="button">Clear QR code from this screen</button>
+          <p class="muted">Clearing the screen or signing out does not revoke a link that has already been created.</p>
+        </div>
+      </section>
       <a href="./" id="sign-out">Sign out</a>
     </div>
   </main>
@@ -105,8 +144,27 @@
     const el = id => document.getElementById(id); // Finds an HTML element; no FHIR request.
     let donations = [];
 
+    // Keep the FHIR resources in memory, not localStorage or the repository.
+    // null means loading failed or has not finished; [] means a successful empty search.
+    // We reuse the same data displayed by DropLog rather than requesting a full patient record.
+    let shareData = { patient: null, results: null, donations: null };
+    let sharing = false;
+
+    // The patient must explicitly opt in; loading the page never uploads anything.
+    el("share-confirm").addEventListener("change", updateShareButton);
+    el("share").addEventListener("click", createHealthLink);
+    el("clear-share").addEventListener("click", () => {
+      clearShareOutput();
+      el("share-confirm").checked = false;
+      el("share-status").textContent = "Link cleared from this screen (not revoked on the server).";
+      updateShareButton();
+    });
+
     el("sign-out").addEventListener("click", function (event) {
       event.preventDefault();
+      // Clear the in-memory sharing state and QR display on sign-out.
+      shareData = { patient: null, results: null, donations: null };
+      clearShareOutput();
       sessionStorage.clear();
       location.href = "./";
     });
@@ -119,10 +177,18 @@
       el("signed-out").hidden = true;
       el("loading").textContent = "Loading your patient information…";
       const patient = await client.patient.read();
+      shareData.patient = patient; // Save the authorized Patient for the document.
       showPatient(patient);
       el("record").hidden = false;
       el("loading").hidden = true;
       await Promise.all([loadObservations(client), loadDonations(client)]);
+      // Each loader catches its own errors. Only enable sharing if both actually succeeded.
+      const ready = shareDataReady();
+      el("share-confirm").disabled = !ready;
+      el("share-status").textContent = ready
+        ? "Confirm that the data are synthetic before creating a link."
+        : "Sharing is unavailable because some patient data could not be loaded.";
+      updateShareButton();
     }
 
     // Reads Patient.name, preferring the official name; missing name parts are safe.
@@ -249,6 +315,15 @@
         el("result-list").hidden = false;
         el("results-status").textContent = observations.length ? "" : "This sandbox patient has no matching observations.";
         el("results-status").hidden = observations.length > 0;
+
+        // Export only the latest findings shown in the UI, not all historical lab results.
+        // Match showBloodType(): prefer a recorded combined result; otherwise ABO and Rh.
+        const combined = latest(observations, codes.bloodType);
+        const bloodResults = combined && valueText(combined) !== missing
+          ? [combined] : [latest(observations, codes.abo), latest(observations, codes.rh)];
+        shareData.results = [...bloodResults,
+          ...["hemoglobin", "ferritin", "hiv"].map(key => latest(observations, codes[key]))]
+          .filter(Boolean);
       } catch {
         el("blood-type").textContent = "Unable to load";
         el("results-status").textContent = "We could not load your blood type or test findings. Please sign out and sign in again to retry.";
@@ -277,6 +352,8 @@
         }
         el("filters").hidden = !donations.length;
         renderDonations();
+        // Keep all matching Procedure resources, independent of the on-screen sort/filter.
+        shareData.donations = donations;
       } catch {
         el("donation-count").textContent = "Unable to load";
         el("donation-status").textContent = "We could not load donation history. Please sign out and sign in again to retry.";
@@ -308,6 +385,224 @@
         li.append(heading, info);
         list.appendChild(li);
       }
+    }
+
+    // -------------------------------------------------------------------------
+    // KILL THE CLIPBOARD / SMART HEALTH LINKS
+    // Adapted from the course Smart-App example. The FHIR login remains read-only.
+    // Specification: https://hl7.org/fhir/uv/smart-health-cards-and-links/links-specification.html
+    // -------------------------------------------------------------------------
+
+    function shareDataReady() {
+      return !!shareData.patient && Array.isArray(shareData.results) &&
+        Array.isArray(shareData.donations);
+    }
+
+    function updateShareButton() {
+      el("share").disabled = sharing || !shareDataReady() || !el("share-confirm").checked;
+    }
+
+    function clearShareOutput() {
+      el("share-output").hidden = true;
+      el("share-link").value = "";
+      el("qr").replaceChildren();
+    }
+
+    // Encode bytes as URL-safe Base64. This is encoding, not encryption.
+    // The SHL key is 32 random bytes (43 Base64url characters).
+    function base64url(value) {
+      const bytes = typeof value === "string" ? new TextEncoder().encode(value) : value;
+      let binary = "";
+      bytes.forEach(byte => { binary += String.fromCharCode(byte); });
+      return btoa(binary).replace(/=+$/g, "").replace(/\+/g, "-").replace(/\//g, "_");
+    }
+
+    // Generate the QR code locally from the viewer URL; no patient data is sent
+    // to a separate QR-code image service. The QR does contain the decryption key.
+    function drawQr(text) {
+      const holder = el("qr");
+      holder.replaceChildren();
+      new QRCode(holder, {
+        text, width: 240, height: 240, correctLevel: QRCode.CorrectLevel.L
+      });
+    }
+
+    // Runs ONLY after the user clicks Create health link and confirms demo data.
+    async function createHealthLink() {
+      if (sharing || !shareDataReady() || !el("share-confirm").checked) return;
+      sharing = true;
+      updateShareButton();
+      el("share-confirm").disabled = true;
+      clearShareOutput();
+      const status = el("share-status");
+      status.className = "muted";
+      try {
+        // Check browser capabilities before contacting the public demo host.
+        if (!window.isSecureContext || !window.crypto?.subtle || !crypto.randomUUID)
+          throw new Error("A secure HTTPS page and a modern browser are required.");
+        if (typeof QRCode !== "function") throw new Error("QR library could not be loaded.");
+
+        // STEP 1: assemble a FHIR R4 document from the already-read resources.
+        const bundle = donationBundle(shareData);
+        status.textContent = "Encrypting the donation summary…";
+
+        // STEP 2: encrypt locally using JOSE (JSON Object Signing and Encryption).
+        // alg=dir means direct symmetric encryption; A256GCM encrypts and authenticates.
+        // Neither the FHIR OAuth access token nor plaintext is sent to the SHL host.
+        const jose = await import("https://cdn.jsdelivr.net/npm/jose@4.15.5/+esm");
+        const keyBytes = crypto.getRandomValues(new Uint8Array(32));
+        const key = base64url(keyBytes);
+        const token = await new jose.CompactEncrypt(new TextEncoder().encode(JSON.stringify(bundle)))
+          .setProtectedHeader({ alg: "dir", enc: "A256GCM", cty: "application/fhir+json" })
+          .encrypt(keyBytes);
+
+        // STEP 3: create a manifest on the public EDUCATIONAL SHL demo server.
+        // This is NOT a write to the FHIR server. The management token is used only
+        // to upload the encrypted file; it never becomes part of the QR code.
+        status.textContent = "Hosting the encrypted demo summary…";
+        const base = "https://api.vaxx.link/api/shl";
+        const created = await fetch(base, {
+          method: "POST", headers: { "content-type": "application/json" }, body: "{}",
+          cache: "no-store", credentials: "omit"
+        });
+        if (!created.ok) throw new Error("Could not create a health link (" + created.status + ").");
+        const shl = await created.json();
+        if (typeof shl.id !== "string" || !shl.id ||
+            typeof shl.managementToken !== "string" || !shl.managementToken)
+          throw new Error("Unexpected response from the demo server.");
+        const manifestUrl = base + "/" + encodeURIComponent(shl.id);
+        const uploaded = await fetch(manifestUrl + "/file", {
+          method: "POST",
+          headers: { "content-type": "application/fhir+json",
+            authorization: "Bearer " + shl.managementToken },
+          body: token, cache: "no-store", credentials: "omit"
+        });
+        if (!uploaded.ok) throw new Error("Could not upload the encrypted summary (" + uploaded.status + ").");
+
+        // STEP 4: build the SHLink URI from the manifest URL and encryption key.
+        // The label must not contain patient identifiers. The # fragment is not
+        // included in the initial HTTP request to the viewer.
+        const payload = { url: manifestUrl, key, label: "DropLog Donation Summary" };
+        const shlink = "shlink:/" + base64url(JSON.stringify(payload));
+        const viewer = "https://viewer.tcpdev.org/shlink.html#" + shlink;
+
+        // STEP 5: show the QR code and the equivalent link for scanning or copying.
+        // No link is persisted by DropLog. The host may retain the encrypted file.
+        drawQr(viewer);
+        el("share-link").value = viewer;
+        el("share-output").hidden = false;
+        status.textContent = "Scan the QR code or copy the link to open the donation summary.";
+      } catch (error) {
+        clearShareOutput();
+        status.className = "error";
+        status.textContent = "Could not create the SMART Health Link. " +
+          (error instanceof Error ? error.message : "Please try again.");
+      } finally {
+        sharing = false;
+        // A new upload requires a new confirmation.
+        el("share-confirm").checked = false;
+        el("share-confirm").disabled = !shareDataReady();
+        updateShareButton();
+      }
+    }
+
+    // Build the portable FHIR document; this function can be tested without
+    // OAuth, a live FHIR server, the QR library or the SHL hosting service.
+    function donationBundle(data, uuid = () => crypto.randomUUID(), timestamp = new Date().toISOString()) {
+      // A FHIR document Bundle starts with a Composition, followed by its referenced resources.
+      // This is a DropLog-specific patient summary, NOT a complete International Patient Summary.
+      // Export only fields needed by this app. Omit original IDs, addresses, identifiers,
+      // FHIR access tokens, server URLs, raw narratives and unrelated clinical resources.
+      const patient = data.patient;
+      function pick(resource, keys) {
+        return Object.fromEntries(keys.filter(key => resource[key] !== undefined)
+          .map(key => [key, resource[key]]));
+      }
+      // Give each exported resource a new UUID and a matching fullUrl.
+      // References use these fullUrls instead of the original FHIR-server resource IDs.
+      function entry(resourceType, fields) {
+        const id = uuid();
+        return { fullUrl: "urn:uuid:" + id, resource: { resourceType, id, ...fields } };
+      }
+      function reference(item) { return { reference: item.fullUrl }; }
+      const patientEntry = entry("Patient", pick(patient, ["name", "gender", "birthDate"]));
+      const subject = reference(patientEntry);
+      // Device is the author because DropLog assembles the summary automatically.
+      // It is not a clinician signature, and the document is not a donor clearance report.
+      const author = entry("Device", {
+        deviceName: [{ name: "DropLog", type: "user-friendly-name" }]
+      });
+      const resultEntries = data.results.map(o => entry("Observation", {
+        ...pick(o, ["status", "code", "effectiveDateTime", "effectivePeriod", "issued",
+          "valueQuantity", "valueCodeableConcept", "valueString", "dataAbsentReason", "interpretation"]),
+        subject
+      }));
+      const donationEntries = data.donations.map(p => entry("Procedure", {
+        ...pick(p, ["status", "code", "performedDateTime", "performedPeriod"]),
+        subject
+      }));
+      // Escape every dynamic string before including it in FHIR XHTML narrative.
+      // The receiving viewer may render the narrative as HTML.
+      function escapeHtml(value) {
+        return String(value ?? "").replace(/[&<>"']/g, ch =>
+          ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[ch]));
+      }
+      function codeLabel(concept) {
+        return concept?.text || concept?.coding?.find(c => c.display)?.display ||
+          concept?.coding?.[0]?.code || "Not recorded";
+      }
+      function resultLabel(o) {
+        const q = o.valueQuantity;
+        const value = q && typeof q.value === "number"
+          ? [q.comparator, q.value, q.unit || q.code].filter(v => v != null && v !== "").join(" ")
+          : o.valueCodeableConcept ? codeLabel(o.valueCodeableConcept) : o.valueString || "Not recorded";
+        return [codeLabel(o.code) + ": " + value,
+          o.effectiveDateTime || o.effectivePeriod?.end || o.effectivePeriod?.start || o.issued,
+          o.status, ...(o.interpretation || []).map(codeLabel)].filter(Boolean).join(" | ");
+      }
+      function procedureLabel(p) {
+        const date = p.performedDateTime || p.performedPeriod?.start || p.performedPeriod?.end || "Date not recorded";
+        return [codeLabel(p.code), date, p.status].filter(Boolean).join(" | ");
+      }
+      function section(title, code, display, entries, describe) {
+        const result = {
+          title,
+          code: { coding: [{ system: "http://loinc.org", code, display }] },
+          text: {
+            status: "generated",
+            div: '<div xmlns="http://www.w3.org/1999/xhtml">' +
+              (entries.length ? "<ul>" + entries.map(item =>
+                "<li>" + escapeHtml(describe(item.resource)) + "</li>").join("") + "</ul>"
+                : "<p>No matching records available.</p>") + "</div>"
+          }
+        };
+        // Empty search is not proof that the patient has never donated or been tested.
+        if (entries.length) result.entry = entries.map(reference);
+        else result.emptyReason = { coding: [{
+          system: "http://terminology.hl7.org/CodeSystem/list-empty-reason", code: "unavailable"
+        }] };
+        return result;
+      }
+      const composition = entry("Composition", {
+        status: "final",
+        type: { coding: [{ system: "http://loinc.org", code: "60591-5", display: "Patient summary Document" }] },
+        subject,
+        date: timestamp,
+        author: [reference(author)],
+        title: "DropLog Donation Summary",
+        text: { status: "generated", div: '<div xmlns="http://www.w3.org/1999/xhtml"><p>Educational donation summary. Not a complete patient summary or evidence of donor eligibility.</p></div>' },
+        section: [
+          section("Donation history", "47519-4", "History of Procedures Document", donationEntries, procedureLabel),
+          section("Latest test findings", "30954-2", "Relevant diagnostic tests/laboratory data Narrative", resultEntries, resultLabel)
+        ]
+      });
+      return {
+        resourceType: "Bundle",
+        type: "document",
+        identifier: { system: "urn:ietf:rfc:3986", value: "urn:uuid:" + uuid() },
+        timestamp,
+        entry: [composition, patientEntry, author, ...donationEntries, ...resultEntries]
+      };
     }
 
     FHIR.oauth2.ready().then(client => loadRecord(client).catch(() => {
