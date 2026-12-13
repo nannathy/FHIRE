@@ -76,12 +76,14 @@
             <div><dt>Age</dt><dd id="age">Not recorded</dd></div>
             <div><dt>Blood type</dt><dd id="blood-type">Loading…</dd><dd id="blood-date" class="detail"></dd></div>
             <div><dt>Recorded completed donations</dt><dd id="donation-count">Loading…</dd></div>
+            <div><dt>Other possible donation procedures</dt><dd id="possible-donation-count">Loading…</dd></div>
           </dl>
-          <p class="muted">The donation count covers matching records available to this app, not necessarily your lifetime total.</p>
+          <p class="muted">The completed donation count includes only matching records with a donation or whole-blood collection code. It may not represent your lifetime total. Other apheresis procedures may be donations or treatments and are counted separately.</p>
         </section>
         <div>
           <section class="card" aria-labelledby="donations-title" id="donations" aria-busy="true">
             <h2 id="donations-title">Donations</h2>
+            <p class="muted">Plasmapheresis and plateletpheresis can also be treatments. Without an explicit donation code, these are shown as possible donations, not confirmed donations.</p>
             <p id="donation-status" role="status" class="muted">Loading donation history…</p>
             <div id="filters" class="filters" hidden>
               <div><label for="sort">Date</label><select id="sort"><option value="new">Newest first</option><option value="old">Oldest first</option></select></div>
@@ -108,7 +110,7 @@
         <h2 id="share-title">Share donation information</h2>
         <p>Generate a SMART Health Link (QR code) containing your displayed blood type,
           latest test findings (including the HIV test if available), patient name,
-          gender, birth date and all matching donation records, regardless of the history filter.</p>
+          gender, birth date and matching donation records with a donation or whole-blood collection code, regardless of the history filter. Possible donation procedures without a donation code are not shared.</p>
         <p class="muted"><strong>Educational demo only:</strong> the encrypted document is uploaded
           to the public SHL demo service (api.vaxx.link). Anyone with the QR code or link can
           retrieve and decrypt it. Never use real patient information here.</p>
@@ -137,7 +139,16 @@
     const SNOMED = "http://snomed.info/sct";
     const codes = { bloodType: "882-1", abo: "883-9", rh: "10331-7",
       hemoglobin: "718-7", ferritin: "2276-4", hiv: "56888-1" };
-    const donationCodes = ["25179006", "233555005"];
+    // SNOMED CT procedure codes used to find blood collection and possible donation records.
+    // Reference donation-type value set:
+    // https://dhp.uz/fhir/integrations/en/ValueSet-donation-type-vs.html
+    // These are FHIR Procedure.code values, not Observation codes.
+    const donationCodes = [
+      "25179006",  // Whole blood unit collection: full-blood collection
+      "233555005", // Random blood donation: collection type is not specified by this code
+      "20720000",  // Plasmapheresis: may be donation OR therapeutic procedure
+      "72541002"   // Plateletpheresis: may be donation OR therapeutic procedure
+    ];
     const missing = "Not recorded";
     const params = new URLSearchParams(location.search);
     const cameBackFromAuth = params.has("code") || params.has("error") || params.has("state");
@@ -338,12 +349,42 @@
       return labels[status] || status || missing;
     }
 
-    // Requests SNOMED CT-coded donation Procedures; counts completed matching resources only.
+    // Apheresis describes a collection/separation method, not necessarily a donation.
+    // Be conservative in a general patient record: count/share only procedures with
+    // an explicit donation or whole-blood collection code. Do not infer the purpose
+    // from a completed status or from plasmapheresis/plateletpheresis alone.
+    function hasDonationCode(p) {
+      return ["25179006", "233555005"].some(code => hasCode(p.code, SNOMED, code));
+    }
+
+    // Display the recorded collection method, when available. Do not infer that
+    // a generic Random blood donation is necessarily a whole-blood donation.
+    // A record containing multiple matching codes is still one Procedure.
+    function donationTypeText(p) {
+      const types = [
+        ["25179006", "Whole blood collection"],
+        ["20720000", "Plasmapheresis"],
+        ["72541002", "Plateletpheresis"]
+      ].filter(([code]) => hasCode(p.code, SNOMED, code)).map(([,label]) => label);
+      const label = types.length ? types.join(" / ") : "Blood donation (type not specified)";
+      return hasDonationCode(p) ? label : label + " (possible donation; purpose not confirmed)";
+    }
+
+    // Requests SNOMED CT-coded donation/collection Procedures and apheresis candidates.
+    // Count completed donor-coded resources only; ambiguous procedures are separate.
+    // Duplicate resource IDs are removed by search(), but different IDs may still
+    // represent the same clinical event. A real donor registry needs event identifiers.
     // An empty search means no matching records, not proof of no past donations.
     async function loadDonations(client) {
       try {
         donations = await search(client, "Procedure", SNOMED, donationCodes);
-        el("donation-count").textContent = String(donations.filter(p => p.status === "completed").length);
+        el("donation-count").textContent = String(
+          donations.filter(p => hasDonationCode(p) && p.status === "completed").length
+        );
+        // This is a count of candidate records, regardless of status, not a donation total.
+        el("possible-donation-count").textContent = String(
+          donations.filter(p => !hasDonationCode(p)).length
+        );
         for (const status of [...new Set(donations.map(p => p.status).filter(Boolean))]) {
           const option = document.createElement("option");
           option.value = status;
@@ -352,10 +393,12 @@
         }
         el("filters").hidden = !donations.length;
         renderDonations();
-        // Keep all matching Procedure resources, independent of the on-screen sort/filter.
-        shareData.donations = donations;
+        // Do not export potentially therapeutic apheresis records as donation history.
+        // Confirmed-code records are shared independently of the on-screen sort/filter.
+        shareData.donations = donations.filter(hasDonationCode);
       } catch {
         el("donation-count").textContent = "Unable to load";
+        el("possible-donation-count").textContent = "Unable to load";
         el("donation-status").textContent = "We could not load donation history. Please sign out and sign in again to retry.";
         el("donation-status").className = "error";
       } finally { el("donations").setAttribute("aria-busy", "false"); }
@@ -375,12 +418,12 @@
       });
       const list = el("donation-list");
       list.replaceChildren();
-      el("donation-status").textContent = !donations.length ? "This sandbox patient has no matching donation records." :
-        !visible.length ? "No donations match this filter." : visible.length + " recorded donation event(s)";
+      el("donation-status").textContent = !donations.length ? "This sandbox patient has no matching donation or apheresis records." :
+        !visible.length ? "No records match this filter." : visible.length + " matching procedure record(s)";
       for (const p of visible) {
         const li = document.createElement("li"), heading = document.createElement("strong"), info = document.createElement("span");
         heading.textContent = displayDate(donationDate(p)) || "Date not recorded";
-        info.textContent = (hasCode(p.code, SNOMED, "25179006") ? "Whole blood collection" : "Blood donation") +
+        info.textContent = donationTypeText(p) +
           " · Status: " + statusText(p.status);
         li.append(heading, info);
         list.appendChild(li);
@@ -562,7 +605,8 @@
       }
       function procedureLabel(p) {
         const date = p.performedDateTime || p.performedPeriod?.start || p.performedPeriod?.end || "Date not recorded";
-        return [codeLabel(p.code), date, p.status].filter(Boolean).join(" | ");
+        // Reuse the same donation-type labels as the on-screen history.
+        return [donationTypeText(p), date, p.status].filter(Boolean).join(" | ");
       }
       function section(title, code, display, entries, describe) {
         const result = {
