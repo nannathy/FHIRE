@@ -76,9 +76,8 @@
             <div><dt>Age</dt><dd id="age">Not recorded</dd></div>
             <div><dt>Blood type</dt><dd id="blood-type">Loading…</dd><dd id="blood-date" class="detail"></dd></div>
             <div><dt>Recorded completed donations</dt><dd id="donation-count">Loading…</dd></div>
-            <div><dt>Other possible donation procedures</dt><dd id="possible-donation-count">Loading…</dd></div>
           </dl>
-          <p class="muted">The completed donation count includes only matching records with a donation or whole-blood collection code. It may not represent your lifetime total. Other apheresis procedures may be donations or treatments and are counted separately.</p>
+          <p class="muted">Includes completed whole blood, plasma and platelet collection records and other donation-coded records. Apheresis may also be treatment.</p>
         </section>
         <div>
           <section class="card" aria-labelledby="donations-title" id="donations" aria-busy="true">
@@ -109,7 +108,7 @@
         <h2 id="share-title">Share donation information</h2>
         <p>Generate a SMART Health Link (QR code) containing your displayed blood type,
           latest test findings (including the HIV test if available), patient name,
-          gender, birth date and matching donation records with a donation or whole-blood collection code, regardless of the history filter. Possible donation procedures without a donation code are not shared.</p>
+          gender, birth date and all matching donation or apheresis records, regardless of the history filter.</p>
         <p class="muted"><strong>Educational demo only:</strong> the encrypted document is uploaded
           to the public SHL demo service (api.vaxx.link). Anyone with the QR code or link can
           retrieve and decrypt it. Never use real patient information here.</p>
@@ -139,7 +138,7 @@
     const codes = { bloodType: "882-1", abo: "883-9", rh: "10331-7",
       hemoglobin: "718-7", ferritin: "2276-4", hiv: "56888-1" }; // LOINC
     
-    // SNOMED CT procedure codes used to find blood collection and possible donation records.
+    // SNOMED CT procedure codes used to find blood donation and blood collection records.
     const donationCodes = [ // SNOMED CT
       "25179006",  // Whole blood unit collection: full-blood collection
       "233555005", // Random blood donation: collection type is not specified by this code
@@ -346,14 +345,6 @@
       return labels[status] || status || missing;
     }
 
-    // Apheresis describes a collection/separation method, not necessarily a donation.
-    // Be conservative in a general patient record: count/share only procedures with
-    // an explicit donation or whole-blood collection code. Do not infer the purpose
-    // from a completed status or from plasmapheresis/plateletpheresis alone.
-    function hasDonationCode(p) {
-      return ["25179006", "233555005"].some(code => hasCode(p.code, SNOMED, code));
-    }
-
     // Display the recorded collection method, when available. Do not infer that
     // a generic Random blood donation is necessarily a whole-blood donation.
     // A record containing multiple matching codes is still one Procedure.
@@ -363,24 +354,22 @@
         ["20720000", "Plasmapheresis"],
         ["72541002", "Plateletpheresis"]
       ].filter(([code]) => hasCode(p.code, SNOMED, code)).map(([,label]) => label);
-      const label = types.length ? types.join(" / ") : "Blood donation (type not specified)";
-      return hasDonationCode(p) ? label : label + " (possible donation; purpose not confirmed)";
+      return types.length ? types.join(" / ") : "Blood donation (type not specified)";
     }
 
-    // Requests SNOMED CT-coded donation/collection Procedures and apheresis candidates.
-    // Count completed donor-coded resources only; ambiguous procedures are separate.
+    // Requests matching SNOMED CT-coded Procedure resources for all collection types.
+    // For this educational donor app, count all matching completed Procedures together.
+    // Apheresis can also be therapeutic; a matching code alone does not establish donor intent.
     // Duplicate resource IDs are removed by search(), but different IDs may still
     // represent the same clinical event. A real donor registry needs event identifiers.
     // An empty search means no matching records, not proof of no past donations.
     async function loadDonations(client) {
       try {
         donations = await search(client, "Procedure", SNOMED, donationCodes);
+        // Count each matching completed Procedure once, regardless of collection type.
+        // The search above already filters by the four supported SNOMED CT codes.
         el("donation-count").textContent = String(
-          donations.filter(p => hasDonationCode(p) && p.status === "completed").length
-        );
-        // This is a count of candidate records, regardless of status, not a donation total.
-        el("possible-donation-count").textContent = String(
-          donations.filter(p => !hasDonationCode(p)).length
+          donations.filter(p => p.status === "completed").length
         );
         for (const status of [...new Set(donations.map(p => p.status).filter(Boolean))]) {
           const option = document.createElement("option");
@@ -390,12 +379,11 @@
         }
         el("filters").hidden = !donations.length;
         renderDonations();
-        // Do not export potentially therapeutic apheresis records as donation history.
-        // Confirmed-code records are shared independently of the on-screen sort/filter.
-        shareData.donations = donations.filter(hasDonationCode);
+        // Share the same matching Procedure records shown in the history, including
+        // plasma and platelet collection, regardless of the on-screen sort/filter.
+        shareData.donations = donations;
       } catch {
         el("donation-count").textContent = "Unable to load";
-        el("possible-donation-count").textContent = "Unable to load";
         el("donation-status").textContent = "We could not load donation history. Please sign out and sign in again to retry.";
         el("donation-status").className = "error";
       } finally { el("donations").setAttribute("aria-busy", "false"); }
@@ -631,7 +619,7 @@
         date: timestamp,
         author: [reference(author)],
         title: "DropLog Donation Summary",
-        text: { status: "generated", div: '<div xmlns="http://www.w3.org/1999/xhtml"><p>Educational donation summary. Not a complete patient summary or evidence of donor eligibility.</p></div>' },
+        text: { status: "generated", div: '<div xmlns="http://www.w3.org/1999/xhtml"><p>Educational donation summary. Apheresis may represent treatment rather than donation. Not a complete patient summary or evidence of donor eligibility.</p></div>' },
         section: [
           section("Donation history", "47519-4", "History of Procedures Document", donationEntries, procedureLabel),
           section("Latest test findings", "30954-2", "Relevant diagnostic tests/laboratory data Narrative", resultEntries, resultLabel)
