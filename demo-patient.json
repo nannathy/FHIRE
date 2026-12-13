@@ -49,8 +49,8 @@
           "coding": [
             {
               "system": "http://snomed.info/sct",
-              "code": "25179006",
-              "display": "Whole blood unit collection"
+              "code": "20720000",
+              "display": "Plasmapheresis"
             }
           ]
         },
@@ -69,8 +69,8 @@
           "coding": [
             {
               "system": "http://snomed.info/sct",
-              "code": "25179006",
-              "display": "Whole blood unit collection"
+              "code": "72541002",
+              "display": "Plateletpheresis"
             }
           ]
         },
