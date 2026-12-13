@@ -138,12 +138,10 @@
     const LOINC = "http://loinc.org";
     const SNOMED = "http://snomed.info/sct";
     const codes = { bloodType: "882-1", abo: "883-9", rh: "10331-7",
-      hemoglobin: "718-7", ferritin: "2276-4", hiv: "56888-1" };
+      hemoglobin: "718-7", ferritin: "2276-4", hiv: "56888-1" }; // LOINC
+    
     // SNOMED CT procedure codes used to find blood collection and possible donation records.
-    // Reference donation-type value set:
-    // https://dhp.uz/fhir/integrations/en/ValueSet-donation-type-vs.html
-    // These are FHIR Procedure.code values, not Observation codes.
-    const donationCodes = [
+    const donationCodes = [ // SNOMED CT
       "25179006",  // Whole blood unit collection: full-blood collection
       "233555005", // Random blood donation: collection type is not specified by this code
       "20720000",  // Plasmapheresis: may be donation OR therapeutic procedure
