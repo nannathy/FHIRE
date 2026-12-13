@@ -416,7 +416,7 @@
       });
       const list = el("donation-list");
       list.replaceChildren();
-      el("donation-status").textContent = !donations.length ? "This sandbox patient has no matching donation or apheresis records." :
+      el("donation-status").textContent = !donations.length ? "No donation or apheresis records." :
         !visible.length ? "No records match this filter." : visible.length + " matching procedure record(s)";
       for (const p of visible) {
         const li = document.createElement("li"), heading = document.createElement("strong"), info = document.createElement("span");
