@@ -1,31 +1,43 @@
-# SMART Patient App
+# DropLog – SMART on FHIR blood donation app
 
-A patient-facing SMART on FHIR app for GitHub Pages. The patient signs in against the SMART Health IT R4 sandbox. The app builds an International Patient Summary from that record and can create a SMART Health Link for it.
+A static, read-only patient-facing prototype for GitHub Pages, using FHIR R4 and the SMART Health IT sandbox. It displays the signed-in patient's identity, recorded whole-blood donation procedures and relevant laboratory observations. It does not determine donation eligibility.
 
 ## Files
+- `index.html`: responsive donor dashboard, FHIR searches, date/status filters, loading and error states.
+- `launch.html`: existing SMART standalone OAuth flow with Patient, Observation and Procedure read scopes.
+- `health.html`: static hosting check.
+- `.nojekyll`: publish static files as-is.
+- `prompts/observations-and-ui.md`: historical student prompt for the earlier patient record.
+- `launch/launch.html`: legacy patient picker, not linked by the current app and not part of this version.
 
-| File | Purpose |
-| --- | --- |
-| `index.html` | App home and OAuth redirect target. Shows an International Patient Summary and can create a SMART Health Link. |
-| `launch.html` | Patient standalone launch. Calls `FHIR.oauth2.authorize()`. |
-| `health.html` | Static hosting smoke check. |
-| `.nojekyll` | Serves the files as-is on GitHub Pages. |
-| `README.md` | Publishing instructions and how to sign in. |
+## Authorization
+```text
+launch/patient openid fhirUser patient/Patient.read patient/Observation.read patient/Procedure.read
+```
+Sign out and sign in again after changing scopes. The app searches using the authorized patient's ID and does not create or update any FHIR resources.
 
-## Publish and verify
+## FHIR mapping
+| Information | Resource | Code |
+| --- | --- | --- |
+| Identity | Patient | name, gender, birthDate; age calculated |
+| ABO and Rh | Observation | LOINC 882-1 |
+| ABO group | Observation | LOINC 883-9 |
+| Rh type | Observation | LOINC 10331-7 |
+| Hemoglobin | Observation | LOINC 718-7 |
+| Ferritin | Observation | LOINC 2276-4 |
+| HIV antigen/antibody test | Observation | LOINC 56888-1 |
+| Whole blood collection | Procedure | SNOMED CT 25179006 |
+| Random blood donation | Procedure | SNOMED CT 233555005 |
 
-1. Put these files, including `.nojekyll`, at the root of a GitHub project repository and push them to `main`.
-2. In **Settings → Pages → Build and deployment**, select **Deploy from a branch**, then **main** and **/(root)**. Save.
-3. After deployment, open `launch.html` and sign in as a patient. The app opens `index.html` and shows the summary sections. **Create health link** encrypts the summary, hosts it on the public [SHL demo API](https://api.vaxx.link), and shows a QR code you can scan right away.
+The app reads all matching search pages and selects the latest laboratory result by its effective date or issued date. It displays quantity/unit or coded/string answers, and reported interpretation where available. Donation date comes from performedDateTime or performedPeriod; status comes from Procedure.status. The count is matching completed procedure records only, not a verified lifetime total. Separate ABO and Rh results are labeled rather than combined into an inferred blood type. General patient tests are not assumed to be donation-specific. A completed donation does not establish laboratory approval, and a single HIV test is not a complete infection screen. No missing results or donations are fabricated.
 
-| Page | Default GitHub Pages URL |
-| --- | --- |
-| App, after sign-in | `https://<owner>.github.io/<repo>/` |
-| Health check | `https://<owner>.github.io/<repo>/health.html` |
-| Patient sign-in | `https://<owner>.github.io/<repo>/launch.html` |
+## Publish and test
+1. GitHub Pages: Settings → Pages → Deploy from a branch → main, /(root).
+2. Open the published app, sign out, then sign in again.
+3. Check identity, blood type, hemoglobin, ferritin and HIV test or explicit missing/empty states.
+4. Check donation date/status and completed record count; try date sorting and status filtering if matching records exist.
+5. Check a patient without matching records, independent search failures, mobile layout and sign-out.
 
-These URLs assume a project site with the default domain. A repository named `<owner>.github.io` publishes at `https://<owner>.github.io/`, with the file paths directly under that root. [GitHub Pages setup](https://docs.github.com/en/pages/getting-started-with-github-pages/configuring-a-publishing-source-for-your-github-pages-site)
+Sandbox data may not contain the donor codes or tests. A proper donor registry or suitable synthetic FHIR fixtures are required for an end-to-end demonstration of donation-specific results and approval. Booking, notifications, donor eligibility, full infection screening and linking test findings to individual donations are outside this version.
 
-## Patient sign-in
-
-`launch.html` starts a standalone launch at the [SMART Health IT R4 sandbox](https://launch.smarthealthit.org/). The scope includes `patient/Patient.read` plus the summary resources (AllergyIntolerance, Condition, MedicationRequest, Immunization, Observation). The sandbox does not implement `Patient/$summary`, so `index.html` assembles the [International Patient Summary](https://hl7.org/fhir/uv/ips/) in the browser. **Create health link** encrypts that document and hosts it on the public [SHL demo API](https://api.vaxx.link), then builds a [SMART Health Link](https://hl7.org/fhir/uv/smart-health-cards-and-links/links-specification.html) you can scan in the [viewer](https://viewer.tcpdev.org/). [HL7 SMART App Launch](https://hl7.org/fhir/smart-app-launch/app-launch.html)
+References: [FHIR R4 Observation](https://hl7.org/fhir/R4/observation.html), [FHIR R4 Procedure](https://hl7.org/fhir/R4/procedure.html), [LOINC](https://loinc.org/), [SMART App Launch](https://hl7.org/fhir/smart-app-launch/app-launch.html).
